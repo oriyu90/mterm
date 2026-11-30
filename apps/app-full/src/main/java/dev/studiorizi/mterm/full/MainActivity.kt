@@ -50,7 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,6 +72,7 @@ import dev.studiorizi.mterm.full.ui.AppTheme
 import dev.studiorizi.mterm.full.ui.DiagnosticsScreen
 import dev.studiorizi.mterm.full.ui.LinuxSetupScreen
 import dev.studiorizi.mterm.full.ui.LocalRetro
+import dev.studiorizi.mterm.full.ui.PhoneShutterLayout
 import dev.studiorizi.mterm.full.ui.SettingsScreen
 import dev.studiorizi.mterm.full.ui.StorageScreen
 import dev.studiorizi.mterm.full.ui.TButton
@@ -80,6 +85,7 @@ import dev.studiorizi.mterm.full.ui.TerminalViewModel
 import dev.studiorizi.mterm.full.ui.appColorScheme
 import dev.studiorizi.mterm.full.ui.appShapes
 import dev.studiorizi.mterm.full.ui.terminalPaletteFor
+import dev.studiorizi.mterm.full.ui.isPhoneFormFactor
 import dev.studiorizi.mterm.full.backend.InboxBridge
 
 /**
@@ -211,6 +217,8 @@ private fun MTermRoot(
     val orientation = LocalConfiguration.current.orientation
     val sideBySide = windowSize.widthSizeClass == WindowWidthSizeClass.Expanded ||
         orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Phone form factor: use tested helper
+    val isPhone = isPhoneFormFactor(LocalConfiguration.current.smallestScreenWidthDp)
     // Terminal height follows the height class: compact landscape bars stay
     // usable, tablets get a tall surface. PTY rows track it via onResize.
     val termHeight = when (windowSize.heightSizeClass) {
@@ -238,77 +246,34 @@ private fun MTermRoot(
             modifier = Modifier.padding(padding),
         ) {
             composable("home") {
-                // Single source of truth for the selected tab: both panes
-                // follow it (previously each kept its own and could diverge).
-                // Navigation state (not secrets) survives rotation.
-                val sessions by vm.sessions.collectAsState()
-                var selectedTab by rememberSaveable { mutableStateOf<String?>(null) }
-                // Second visible session for split view (null = single pane).
-                var splitId by rememberSaveable { mutableStateOf<String?>(null) }
-                // SSH connect dialog.
-                var sshOpen by remember { mutableStateOf(false) }
-                val ids = sessions.keys
-                val selectedId =
-                    if (selectedTab != null && selectedTab in ids) selectedTab
-                    else ids.firstOrNull()
-                if (sideBySide) {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            SessionListPane(
-                                vm, gutter, selectedId,
-                                onSelect = { selectedTab = it },
-                                onClose = { id ->
-                                    if (selectedTab == id) selectedTab = null
-                                    if (splitId == id) splitId = null
-                                    vm.stopSession(id)
-                                },
-                                onLinuxSetup = { nav.navigate("linux") },
-                                onStorage = { nav.navigate("storage") },
-                                onSsh = { sshOpen = true },
-                            )
-                        }
-                        Box(modifier = Modifier.weight(1f)) {
-                            SessionDetailPane(
-                                vm, termHeight, palette, gutter, selectedId,
-                                splitId = splitId,
-                                onSplitChange = { splitId = it },
-                            )
-                        }
-                    }
-                } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        SessionListPane(
-                            vm, gutter, selectedId,
-                            onSelect = { selectedTab = it },
-                            onClose = { id ->
-                                if (selectedTab == id) selectedTab = null
-                                if (splitId == id) splitId = null
-                                vm.stopSession(id)
-                            },
-                            onLinuxSetup = { nav.navigate("linux") },
-                            onStorage = { nav.navigate("storage") },
-                            onSsh = { sshOpen = true },
-                        )
-                        SessionDetailPane(
-                            vm, termHeight, palette, gutter, selectedId,
-                            splitId = splitId,
-                            onSplitChange = { splitId = it },
-                        )
-                    }
-                }
-                if (sshOpen) {
-                    SshDialog(
+                if (isPhone) {
+                    // Phone: top pull-down shutter layout
+                    PhoneShutterLayout(
                         vm = vm,
-                        onDismiss = { sshOpen = false },
-                        onConnected = { id ->
-                            selectedTab = id
-                            sshOpen = false
+                        palette = palette,
+                        termHeight = termHeight,
+                        gutter = gutter,
+                        onNavigate = { dest ->
+                            when (dest) {
+                                "settings" -> nav.navigate("settings")
+                                "storage" -> nav.navigate("storage")
+                                "diagnostics" -> nav.navigate("diagnostics")
+                                "linux" -> nav.navigate("linux")
+                                "ssh" -> { /* handled internally */ }
+                            }
                         },
                     )
-                }
-                val trustReqs by vm.sshTrustRequests.collectAsState()
-                trustReqs.firstOrNull()?.let { req ->
-                    SshTrustDialog(vm = vm, req = req)
+                } else {
+                    // Tablet/Desktop: existing sideBySide/Column layout (unchanged)
+                    TabletDesktopLayout(
+                        windowSize = windowSize,
+                        sideBySide = sideBySide,
+                        vm = vm,
+                        palette = palette,
+                        termHeight = termHeight,
+                        gutter = gutter,
+                        nav = nav,
+                    )
                 }
             }
             composable("settings") { SettingsScreen() }
@@ -323,6 +288,94 @@ private fun MTermRoot(
                 )
             }
         }
+    }
+}
+
+/**
+ * Tablet/Desktop layout - exact existing behavior preserved.
+ * Extracted from MTermRoot to keep phone/tablet branches cleanly separated.
+ */
+@Composable
+private fun TabletDesktopLayout(
+    windowSize: WindowSizeClass,
+    sideBySide: Boolean,
+    vm: TerminalViewModel,
+    palette: TerminalPalette,
+    termHeight: Dp,
+    gutter: Dp,
+    nav: androidx.navigation.NavController,
+) {
+    // Single source of truth for the selected tab: both panes
+    // follow it (previously each kept its own and could diverge).
+    // Navigation state (not secrets) survives rotation.
+    val sessions by vm.sessions.collectAsState()
+    var selectedTab by rememberSaveable { mutableStateOf<String?>(null) }
+    // Second visible session for split view (null = single pane).
+    var splitId by rememberSaveable { mutableStateOf<String?>(null) }
+    // SSH connect dialog.
+    var sshOpen by remember { mutableStateOf(false) }
+    val ids = sessions.keys
+    val selectedId =
+        if (selectedTab != null && selectedTab in ids) selectedTab
+        else ids.firstOrNull()
+    if (sideBySide) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f)) {
+                SessionListPane(
+                    vm, gutter, selectedId,
+                    onSelect = { selectedTab = it },
+                    onClose = { id ->
+                        if (selectedTab == id) selectedTab = null
+                        if (splitId == id) splitId = null
+                        vm.stopSession(id)
+                    },
+                    onLinuxSetup = { nav.navigate("linux") },
+                    onStorage = { nav.navigate("storage") },
+                    onSsh = { sshOpen = true },
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                SessionDetailPane(
+                    vm, termHeight, palette, gutter, selectedId,
+                    splitId = splitId,
+                    onSplitChange = { splitId = it },
+                )
+            }
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            SessionListPane(
+                vm, gutter, selectedId,
+                onSelect = { selectedTab = it },
+                onClose = { id ->
+                    if (selectedTab == id) selectedTab = null
+                    if (splitId == id) splitId = null
+                    vm.stopSession(id)
+                },
+                onLinuxSetup = { nav.navigate("linux") },
+                onStorage = { nav.navigate("storage") },
+                onSsh = { sshOpen = true },
+            )
+            SessionDetailPane(
+                vm, termHeight, palette, gutter, selectedId,
+                splitId = splitId,
+                onSplitChange = { splitId = it },
+            )
+        }
+    }
+    if (sshOpen) {
+        SshDialog(
+            vm = vm,
+            onDismiss = { sshOpen = false },
+            onConnected = { id ->
+                selectedTab = id
+                sshOpen = false
+            },
+        )
+    }
+    val trustReqs by vm.sshTrustRequests.collectAsState()
+    trustReqs.firstOrNull()?.let { req ->
+        SshTrustDialog(vm = vm, req = req)
     }
 }
 
@@ -481,65 +534,7 @@ private fun sessionStateText(state: dev.studiorizi.mterm.core.session_core.Sessi
         },
     )
 
-@Composable
-private fun SessionDetailPane(
-    vm: TerminalViewModel,
-    termHeight: Dp,
-    palette: TerminalPalette,
-    gutter: Dp,
-    sessionId: String?,
-    splitId: String?,
-    onSplitChange: (String?) -> Unit,
-) {
-    val sessions by vm.sessions.collectAsState()
-    val context = LocalContext.current
-    val prefs = remember { MTermPrefs(context.applicationContext) }
-    val fontSize by prefs.fontSize.collectAsState(initial = 14f)
-    val extraKeys by prefs.extraKeys.collectAsState(initial = MTermPrefs.DEFAULT_EXTRA_KEYS)
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(gutter)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TerminalCard(
-            vm = vm,
-            sessionId = sessionId,
-            termHeight = termHeight,
-            palette = palette,
-            fontSizeSp = fontSize,
-            extraKeys = extraKeys,
-            focused = true,
-            withExtraKeys = true,
-        )
-        // splitId here is the RAW stored id (may be stale); SplitRow
-        // filters it so the single-session hint stays reachable.
-        SplitRow(
-            sessions = sessions,
-            primaryId = sessionId,
-            splitId = splitId,
-            onSplitChange = onSplitChange,
-        )
-        val activeSplit = splitId?.takeIf { it in sessions.keys && it != sessionId }
-        if (activeSplit != null) {
-            TerminalCard(
-                vm = vm,
-                sessionId = activeSplit,
-                termHeight = termHeight / 2,
-                palette = palette,
-                fontSizeSp = fontSize,
-                extraKeys = extraKeys,
-                // The secondary pane focuses on tap through its own IME
-                // field; requesting focus here would steal the keyboard.
-                focused = false,
-                withExtraKeys = false,
-            )
-        }
-        StatusCards(vm)
-    }
-}
 
 /** Split toggle plus the second-pane session picker. */
 @Composable
@@ -606,6 +601,11 @@ private fun TerminalCard(
     var revealSeq by remember(sessionId) { mutableStateOf(0) }
     var linksOpen by remember(sessionId) { mutableStateOf(false) }
 
+    // Focus requester for the terminal's IME field - owned by TerminalCard,
+    // passed to TerminalView so the keyboard button can request focus.
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     val emu = sessionId?.let { vm.emulator(it) }
     val sessions by vm.sessions.collectAsState()
     val sessionState = sessionId?.let { sessions[it]?.state?.collectAsState()?.value }
@@ -660,6 +660,21 @@ private fun TerminalCard(
                         selected = false,
                         onClick = { linksOpen = true },
                         label = { Text(stringResource(R.string.links)) },
+                    )
+                    // Keyboard button - shows IME when tapped
+                    val keyboardDesc = stringResource(R.string.keyboard)
+                    TFilterChip(
+                        selected = false,
+                        onClick = {
+                            try {
+                                focusRequester.requestFocus()
+                                keyboardController?.show()
+                            } catch (_: IllegalStateException) {
+                                // Not attached yet
+                            }
+                        },
+                        label = { Text(keyboardDesc) },
+                        modifier = Modifier,
                     )
                 }
             }
@@ -736,12 +751,9 @@ private fun TerminalCard(
                     highlights = highlightMap,
                     currentHighlight = current,
                     revealRequest = current?.let { it.line to revealSeq },
+                    focusRequester = focusRequester,
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.tap_terminal_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                // tap_terminal_hint removed - keyboard button in header replaces it
             }
         }
     }
@@ -918,8 +930,98 @@ private fun openUrl(context: android.content.Context, vm: TerminalViewModel, url
  * are handed to the ViewModel as copies (the store owns wiping its own
  * buffers after auth; dialog buffers are GC'd, never persisted).
  */
+
+
+/** Host-key trust prompt for an in-progress SSH connect. */
+
+
+private const val MAX_SSH_KEY_BYTES = 65536
+
+/** Applies latched CTRL/ALT modifiers to raw input bytes. */
+private fun applyLatches(bytes: ByteArray, ctrl: Boolean, alt: Boolean): ByteArray {
+    var out = bytes
+    if (ctrl && out.size == 1) {
+        val mapped = TerminalKeyEncoder.control(out[0].toInt().toChar())
+        if (mapped != null) out = mapped
+    }
+    if (alt) {
+        out = byteArrayOf(0x1B) + out
+    }
+    return out
+}
+
+/**
+ * Terminal detail pane - extracted as top-level internal for PhoneShutterLayout access.
+ * Public visibility allows access from dev.studiorizi.mterm.full.ui package.
+ */
 @Composable
-private fun SshDialog(
+fun SessionDetailPane(
+    vm: TerminalViewModel,
+    termHeight: Dp,
+    palette: TerminalPalette,
+    gutter: Dp,
+    sessionId: String?,
+    splitId: String?,
+    onSplitChange: (String?) -> Unit,
+) {
+    val sessions by vm.sessions.collectAsState()
+    val context = LocalContext.current
+    val prefs = remember { MTermPrefs(context.applicationContext) }
+    val fontSize by prefs.fontSize.collectAsState(initial = 14f)
+    val extraKeys by prefs.extraKeys.collectAsState(initial = MTermPrefs.DEFAULT_EXTRA_KEYS)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(gutter)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TerminalCard(
+            vm = vm,
+            sessionId = sessionId,
+            termHeight = termHeight,
+            palette = palette,
+            fontSizeSp = fontSize,
+            extraKeys = extraKeys,
+            focused = true,
+            withExtraKeys = true,
+        )
+        // splitId here is the RAW stored id (may be stale); SplitRow
+        // filters it so the single-session hint stays reachable.
+        SplitRow(
+            sessions = sessions,
+            primaryId = sessionId,
+            splitId = splitId,
+            onSplitChange = onSplitChange,
+        )
+        val activeSplit = splitId?.takeIf { it in sessions.keys && it != sessionId }
+        if (activeSplit != null) {
+            TerminalCard(
+                vm = vm,
+                sessionId = activeSplit,
+                termHeight = termHeight / 2,
+                palette = palette,
+                fontSizeSp = fontSize,
+                extraKeys = extraKeys,
+                // The secondary pane focuses on tap through its own IME
+                // field; requesting focus here would steal the keyboard.
+                focused = false,
+                withExtraKeys = false,
+            )
+        }
+        StatusCards(vm)
+    }
+}
+
+/**
+ * SSH connect dialog - extracted as top-level for PhoneShutterLayout access.
+ * Passwords and key bytes stay in local variables and are handed to the ViewModel
+ * as copies (the store owns wiping its own buffers after auth; dialog buffers
+ * are GC'd, never persisted).
+ */
+@Composable
+fun SshDialog(
     vm: TerminalViewModel,
     onDismiss: () -> Unit,
     onConnected: (String) -> Unit,
@@ -1113,7 +1215,7 @@ private fun SshDialog(
 
 /** Host-key trust prompt for an in-progress SSH connect. */
 @Composable
-private fun SshTrustDialog(
+fun SshTrustDialog(
     vm: TerminalViewModel,
     req: dev.studiorizi.mterm.full.backend.ssh.SshTrust.Request,
 ) {
@@ -1179,21 +1281,6 @@ private fun SshTrustDialog(
             }
         },
     )
-}
-
-private const val MAX_SSH_KEY_BYTES = 65536
-
-/** Applies latched CTRL/ALT modifiers to raw input bytes. */
-private fun applyLatches(bytes: ByteArray, ctrl: Boolean, alt: Boolean): ByteArray {
-    var out = bytes
-    if (ctrl && out.size == 1) {
-        val mapped = TerminalKeyEncoder.control(out[0].toInt().toChar())
-        if (mapped != null) out = mapped
-    }
-    if (alt) {
-        out = byteArrayOf(0x1B) + out
-    }
-    return out
 }
 
 @Composable

@@ -3,7 +3,15 @@
 # Pass: every loadable segment uses max-page-size 16384 alignment compatible layout.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NDK="$HOME/Library/Android/sdk/ndk/28.2.13676358"
+
+# Use ANDROID_HOME or ANDROID_SDK_ROOT if set, otherwise fall back to legacy path
+if [ -n "${ANDROID_HOME:-}" ]; then
+    NDK="$ANDROID_HOME/ndk/28.2.13676358"
+elif [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+    NDK="$ANDROID_SDK_ROOT/ndk/28.2.13676358"
+else
+    NDK="$HOME/Library/Android/sdk/ndk/28.2.13676358"
+fi
 READELF="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
 FAIL=0
 count=0

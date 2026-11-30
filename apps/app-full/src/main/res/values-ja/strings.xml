@@ -166,7 +166,7 @@
     <string name="battery_note">任意。許可しなくてもセッションは継続しますが、Doze によりバックグラウンド通信が早めに停止する場合があります。</string>
     <string name="session_starting">起動中…</string>
     <string name="session_finished">終了しました — 新しいセッションを開いてください。</string>
-    <string name="tap_terminal_hint">ターミナルをタップしてキーボードを表示します。</string>
+    <string name="keyboard">キーボード</string>
     <string name="find">検索</string>
     <string name="find_hint">端末内を検索</string>
     <string name="find_close">検索を閉じる</string>
@@ -203,4 +203,16 @@
     <string name="ssh_failed">SSH失敗: %1$s</string>
     <string name="inbox_full">共有待ちファイルが多すぎます。少し待って再試行してください。</string>
     <string name="input_dropped">端末入力を破棄しました（%1$d バイト）: セッションが受信できていません。</string>
+    <string name="storage_guide">ストレージ ガイド</string>
+    <string name="storage_guide_url">https://studio-rizi.pages.dev/projects/mterm/storage/</string>
+    <string name="open_storage_guide">ストレージ ガイドを開く</string>
+    <string name="storage_guide_open_failed">ストレージ ガイドを開けませんでした</string>
+    <string name="scrollbar_vertical">縦スクロールバー</string>
+    <string name="shutter_open">セッションドロワーを開く</string>
+    <string name="shutter_close">セッションドロワーを閉じる</string>
+    <string name="shutter_state_open">ドロワーが開いています</string>
+    <string name="shutter_state_closed">ドロワーが閉じています</string>
+    <string name="new_session_menu">新規セッション</string>
+    <string name="drag_to_open">下にドラッグして開く</string>
+    <string name="drag_to_close">上にドラッグして閉じる</string>
 </resources>

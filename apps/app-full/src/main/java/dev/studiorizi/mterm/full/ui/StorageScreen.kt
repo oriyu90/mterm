@@ -1,5 +1,7 @@
 package dev.studiorizi.mterm.full.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.studiorizi.mterm.core.data.MTermPrefs
@@ -35,7 +38,10 @@ import dev.studiorizi.mterm.core.storage_mirror.ConflictInfo
 import dev.studiorizi.mterm.core.storage_mirror.StorageMirrorManager
 import dev.studiorizi.mterm.full.R
 import dev.studiorizi.mterm.full.backend.SafSyncEngine
+import dev.studiorizi.mterm.full.ui.TButton
+import dev.studiorizi.mterm.full.ui.TTextButton
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -230,6 +236,10 @@ fun StorageScreen() {
                 )
             }
         }
+
+        // Storage guide link - opens public web guide based on UI locale
+        Spacer(Modifier.height(24.dp))
+        StorageGuideLink(onStatusChange = { status = it })
     }
 
     conflict?.let { info ->
@@ -270,4 +280,41 @@ private fun ConflictDialog(
             }
         },
     )
+}
+
+/**
+ * Storage guide link button that opens the public web guide.
+ * Chooses Japanese vs English URL based on UI locale (Cloudflare Pages does not do Accept-Language routing).
+ * Reports ActivityNotFound/other failures through onStatusChange callback.
+ */
+@Composable
+private fun StorageGuideLink(onStatusChange: (String) -> Unit) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val locale = if (configuration.locales.size() > 0) configuration.locales[0] else Locale.getDefault()
+    val isJa = locale.language == "ja"
+
+    // Non-translatable URL constants - only UI strings are localized
+    val url = if (isJa) {
+        "https://studio-rizi.pages.dev/projects/mterm/storage/"
+    } else {
+        "https://studio-rizi.pages.dev/projects/mterm/en/storage/"
+    }
+
+    TButton(
+        onClick = {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                onStatusChange(context.getString(R.string.storage_guide_open_failed))
+            } catch (e: Exception) {
+                onStatusChange(context.getString(R.string.storage_guide_open_failed))
+                android.util.Log.w("StorageScreen", "Failed to open storage guide", e)
+            }
+        },
+    ) {
+        Text(stringResource(R.string.open_storage_guide))
+    }
 }

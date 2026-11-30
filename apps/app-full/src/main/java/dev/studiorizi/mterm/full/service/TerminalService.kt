@@ -15,6 +15,7 @@ import dev.studiorizi.mterm.core.linux_proot.ProotBackend
 import dev.studiorizi.mterm.core.process_supervisor.ProcessSupervisor
 import dev.studiorizi.mterm.core.rootfs_manager.RootfsManager
 import dev.studiorizi.mterm.core.session_core.SessionManager
+import dev.studiorizi.mterm.core.session_core.WakeLockManager
 import dev.studiorizi.mterm.full.backend.AndroidShellBackend
 import dev.studiorizi.mterm.full.backend.BridgeServer
 import dev.studiorizi.mterm.full.backend.LinuxPaths
@@ -61,6 +62,9 @@ class TerminalService : Service() {
 
     private var bridgeServer: BridgeServer? = null
 
+    /** Wake lock manager for keeping sessions alive in background. */
+    internal lateinit var wakeLockManager: WakeLockManager
+
     /**
      * Own scope for the session host (blocking readers, spawn, reapers).
      * Cancelled shortly after teardown so in-flight work (e.g. an SSH
@@ -74,8 +78,13 @@ class TerminalService : Service() {
         fun getBridgeServer(): BridgeServer? = bridgeServer
     }
 
+    // Exposed for testing
+    fun getWakeLockManager(): WakeLockManager = wakeLockManager
+    fun getBridgeServer(): BridgeServer? = bridgeServer
+
     override fun onCreate() {
         super.onCreate()
+        wakeLockManager = WakeLockManager(applicationContext)
         host = buildHost()
         ensureChannel()
         bridgeServer = BridgeServer(
@@ -91,13 +100,16 @@ class TerminalService : Service() {
         // map on subscribe, so an unconditional stopSelf() would arm
         // destruction on every creation (rotation unbind would then kill
         // all PTYs via onDestroy).
+        // Wake lock: acquire when sessions exist, release when empty.
         var everNonEmpty = false
         scope.launch {
             host.sessions.collectLatest { sessions ->
                 updateNotification(sessions.size)
+                wakeLockManager.acquireIfNeeded(sessions.size)
                 if (sessions.isNotEmpty()) {
                     everNonEmpty = true
                 } else if (everNonEmpty) {
+                    wakeLockManager.releaseIfEmpty(0)
                     stopForegroundCompat()
                     stopSelf()
                 }
@@ -117,6 +129,7 @@ class TerminalService : Service() {
                 scope.launch {
                     kotlinx.coroutines.delay(2500)
                     if (host.sessions.value.isEmpty()) {
+                        wakeLockManager.forceRelease()
                         stopForegroundCompat()
                         stopSelf()
                     }
@@ -136,6 +149,7 @@ class TerminalService : Service() {
         host.shutdown()
         hostScope?.cancel()
         hostScope = null
+        wakeLockManager.forceRelease()
         scope.cancel()
         super.onDestroy()
     }

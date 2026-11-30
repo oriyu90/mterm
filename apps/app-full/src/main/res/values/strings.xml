@@ -165,7 +165,7 @@
     <string name="battery_note">Optional. Sessions keep running without it; Doze may idle background network sooner.</string>
     <string name="session_starting">Starting…</string>
     <string name="session_finished">Finished — open a new session.</string>
-    <string name="tap_terminal_hint">Tap the terminal to show the keyboard.</string>
+    <string name="keyboard">Keyboard</string>
     <string name="find">Find</string>
     <string name="find_hint">Find in terminal</string>
     <string name="find_close">Close find</string>
@@ -201,4 +201,16 @@
     <string name="ssh_failed">SSH failed: %1$s</string>
     <string name="inbox_full">Too many pending shared files; try again in a moment.</string>
     <string name="input_dropped">Terminal input dropped (%1$d bytes): the session is not draining.</string>
+    <string name="storage_guide">Storage Guide</string>
+    <string name="storage_guide_url">https://studio-rizi.pages.dev/projects/mterm/storage/</string>
+    <string name="open_storage_guide">Open Storage Guide</string>
+    <string name="storage_guide_open_failed">Could not open storage guide</string>
+    <string name="scrollbar_vertical">Vertical scrollbar</string>
+    <string name="shutter_open">Open session drawer</string>
+    <string name="shutter_close">Close session drawer</string>
+    <string name="shutter_state_open">Drawer open</string>
+    <string name="shutter_state_closed">Drawer closed</string>
+    <string name="new_session_menu">New session</string>
+    <string name="drag_to_open">Drag down to open</string>
+    <string name="drag_to_close">Drag up to close</string>
 </resources>
