@@ -27,7 +27,7 @@
 
 > 重要: Full 版を「少し調整すれば Play に出せる」という前提は捨てています。Full と Play 向けは共有 core を持つ別プロダクトとして設計し、Gradle flavor ではなく app module 自体を分けています（loader/download code の混入防止）。`app-remote` は `linux-proot` / `linux-chroot` / `rootfs-manager` / `root-core` に依存せず、`NoLoaderCodeTest` で物理分離を検証します。
 
-### 到達点（MVP: P0〜P3 + P4基盤）
+### 到達点（MVP: P0〜P3 + P4基盤 + v1.4.0 UX 6要件）
 
 - 起動後数秒で zsh の対話セッションに入れる（rootfs ready 後）
 - PTY ネイティブ（`/dev/ptmx` → fork → setsid → exec、process group 単位で SIGTERM→猶予→SIGKILL）
@@ -45,6 +45,12 @@
 - 自動最適化（ネットワーク・空き容量・メモリ・SAF 許可を検出し Wi-Fi のみ DL・同期・scrollback を安全側へ自動設定）
 - 日英完全対応（`values/strings.xml` と `values-ja/strings.xml` のキー完全一致を `StringsParityTest` で検証）
 - 16KB page 対応（NDK 28.2、CMake 3.22、`-Wl,-z,max-page-size=16384`、`scripts/check-elf-alignment.sh` で検査）
+- **常時表示右スクロールバー**（20dp track、最小 48dp thumb、ドラッグ・タップジャンプ、新出力自動追従＝stick-to-bottom：ユーザーが離れると停止、戻ると再ピン。純粋関数 `TerminalScrollbarMath` で実装・39単体テスト）
+- **通常 IME 入力**（隠し 1dp `BasicTextField`、合成はローカル保持、コミット差分は `extractCommittedDelta` で DEL＋UTF-8 suffix に変換、ハードウェアキー Enter/Backspace/Tab/Escape/矢印は直接送信）
+- **Terminal card header に「Keyboard」チップ**（`focusRequester` + `keyboardController.show()`、下部「タップでキーボード」ヒントは削除）
+- **ストレージガイド Web ページへのロケール対応リンクボタン**（JA→`/projects/mterm/storage/`、非JA→`/projects/mterm/en/storage/`、Cloudflare Pages は Accept-Language ルーティングなし）
+- **電話専用トッププルダウン Session Shutter**（`smallestScreenWidthDp<600`、`isPhoneFormFactor`：閉＝水平チップ＋固定「+」メニュー、開＝`FlowRow` ラップスクロールで全アクション、ドラッグ開閉、タブレット≥600dp は `TabletDesktopLayout` 抽出で変更なし）
+- **バックグラウンド実行用単一 `PARTIAL_WAKE_LOCK "mterm:terminal_sessions"`**（非 reference-counted、session≥1 で保持・0/onDestroy で解放、`WAKE_LOCK` permission 3 manifest 追加、FGS 挙動不変、force-stop/OEM battery/Doze は保証外）
 
 ### 使い方
 
@@ -118,7 +124,7 @@ The full design is in [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
 
 Full and Play editions are separate products sharing only core modules — never promoted by "small tweaks". `app-remote` has zero deps on loader cores, enforced by `NoLoaderCodeTest`.
 
-### What works (MVP)
+### What works (MVP + v1.4.0 UX 6 requirements)
 
 - zsh in seconds (once rootfs ready), PTY native with process-group cleanup
 - Terminal core (ANSI/xterm subset, True Color, Unicode widths, 10k scrollback, bracketed paste, alt screen)
@@ -126,6 +132,12 @@ Full and Play editions are separate products sharing only core modules — never
 - PRoot backend (fixed argv arrays, no shell concat), TerminalService FGS (user-gesture only), ProcessSupervisor (phantom warnings 24/32, zombie reaping)
 - SAF mirror/sync (no direct content-URI POSIX mapping, conflict UI, excludes), AndroidBridge UDS (0600 + SO_PEERCRED, FileProvider open)
 - Node 24 LTS, Claude Code native-installer-first, root chroot gated on private mount namespace, Mac-like adaptive UI, complete JA/EN parity, 16KB-page ready, four themes (system/light/dark/retro) with display scaling, device auto-tune
+- **Always-visible right scrollbar** (20dp track, min 48dp thumb, drag + tap-to-jump, stick-to-bottom auto-follow: stops when user scrolls away, re-pins on return; pure `TerminalScrollbarMath` with 39 unit tests)
+- **Standard IME input** (hidden 1dp `BasicTextField`, composition kept local, commit diff via `extractCommittedDelta` → DEL + UTF-8 suffix, hardware keys Enter/Backspace/Tab/Escape/arrows sent directly)
+- **"Keyboard" chip in Terminal card header** (`focusRequester` + `keyboardController.show()`, bottom "tap to show keyboard" hint removed)
+- **Locale-aware storage guide link button** (JA→`/projects/mterm/storage/`, non-JA→`/projects/mterm/en/storage/`; Cloudflare Pages has no Accept-Language routing)
+- **Phone-only top pull-down Session Shutter** (`smallestScreenWidthDp<600`, `isPhoneFormFactor`: closed = horizontal chips + fixed "+" menu, open = `FlowRow` wrap-scroll all actions, drag open/close; tablet ≥600dp unchanged via `TabletDesktopLayout` extraction)
+- **Background execution via single `PARTIAL_WAKE_LOCK "mterm:terminal_sessions"`** (non-reference-counted, held while ≥1 session, released at 0/onDestroy, `WAKE_LOCK` permission in all 3 manifests, FGS behavior unchanged, disclaimer: force-stop/OEM battery/Doze not guaranteed)
 
 ### Usage
 
